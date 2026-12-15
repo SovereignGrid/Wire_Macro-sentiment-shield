@@ -1,0 +1,268 @@
+{
+  "name": "WIRE — Macro Sentiment Shield — TradingView Trade Gate",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wire-trade-gate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0001-4000-8000-000000000001",
+      "name": "TradingView Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ],
+      "webhookId": "wire-tradingview-gate"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://wire.sovereigngrid.app/v1/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer wire_live_YOUR_API_KEY"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 5000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "1a2b3c4d-0002-4000-8000-000000000002",
+      "name": "WIRE Shield Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-trading-allowed",
+              "leftValue": "={{ $json.trading_allowed === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-shield-paused",
+              "leftValue": "={{ $json.shield_paused === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "1a2b3c4d-0003-4000-8000-000000000003",
+      "name": "Allow Trading or Pause Bypass",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://your-broker-or-bot.example.com/webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-WIRE-Status",
+              "value": "={{ $('WIRE Shield Status').item.json.status || 'GREEN_CLEAR' }}"
+            },
+            {
+              "name": "X-WIRE-Shield-Status",
+              "value": "={{ $('WIRE Shield Status').item.json.shield_paused === true ? 'PAUSED' : 'ACTIVE' }}"
+            },
+            {
+              "name": "X-WIRE-Bias",
+              "value": "={{ String($('WIRE Shield Status').item.json.directional_bias ?? 0) }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('TradingView Webhook').item.json.body ?? $('TradingView Webhook').item.json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "1a2b3c4d-0004-4000-8000-000000000004",
+      "name": "Forward to Broker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ action: 'forwarded', trading_allowed: true, status: $('WIRE Shield Status').item.json.status, shield_paused: Boolean($('WIRE Shield Status').item.json.shield_paused), shield_status: $('WIRE Shield Status').item.json.shield_paused === true ? 'PAUSED' : 'ACTIVE', paused_until: $('WIRE Shield Status').item.json.paused_until ?? null }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-WIRE-Shield-Status",
+                "value": "={{ $('WIRE Shield Status').item.json.shield_paused === true ? 'PAUSED' : 'ACTIVE' }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "1a2b3c4d-0005-4000-8000-000000000005",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1240,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ action: 'blocked_by_wire', trading_allowed: false, shield_paused: false, status: $('WIRE Shield Status').item.json.status || 'RED_LOCKOUT', cooldown_remaining_seconds: $('WIRE Shield Status').item.json.cooldown_remaining_seconds || 0, directional_bias: $('WIRE Shield Status').item.json.directional_bias || 0, last_headline: $('WIRE Shield Status').item.json.last_headline || '', matched_triggers: $('WIRE Shield Status').item.json.matched_triggers || [] }) }}",
+        "options": {
+          "responseCode": 423,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-WIRE-Status",
+                "value": "={{ $('WIRE Shield Status').item.json.status || 'RED_LOCKOUT' }}"
+              },
+              {
+                "name": "X-WIRE-Shield-Status",
+                "value": "ACTIVE"
+              }
+            ]
+          }
+        }
+      },
+      "id": "1a2b3c4d-0006-4000-8000-000000000006",
+      "name": "Respond 423 Locked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "TradingView Webhook": {
+      "main": [
+        [
+          {
+            "node": "WIRE Shield Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WIRE Shield Status": {
+      "main": [
+        [
+          {
+            "node": "Allow Trading or Pause Bypass",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allow Trading or Pause Bypass": {
+      "main": [
+        [
+          {
+            "node": "Forward to Broker",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 423 Locked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward to Broker": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "wire-macro-sentiment-shield-template"
+  },
+  "tags": [
+    {
+      "name": "WIRE"
+    },
+    {
+      "name": "TradingView"
+    },
+    {
+      "name": "Circuit-Breaker"
+    }
+  ]
+}

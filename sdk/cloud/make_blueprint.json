@@ -1,0 +1,260 @@
+{
+  "name": "WIRE — Macro Sentiment Shield — TradingView Trade Gate",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "TradingView Alert Webhook"
+        },
+        "restore": {},
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://wire.sovereigngrid.app/v1/status",
+        "method": "get",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer wire_live_YOUR_API_KEY"
+          },
+          {
+            "name": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "qs": [],
+        "bodyType": "raw",
+        "parseResponse": true,
+        "authUser": "",
+        "authPass": "",
+        "timeout": 5,
+        "shareCookies": false,
+        "ca": "",
+        "rejectUnauthorized": true,
+        "followRedirect": true,
+        "useQuerystring": false,
+        "gzip": true,
+        "useMtls": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "WIRE GET /v1/status"
+        },
+        "restore": {}
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "WIRE Shield Gate Router"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "filter": {
+                "name": "Allow Trading (GREEN_CLEAR or shield_paused: true)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.data.trading_allowed}}",
+                      "b": true,
+                      "o": "boolean:equal"
+                    }
+                  ],
+                  [
+                    {
+                      "a": "{{2.data.shield_paused}}",
+                      "b": true,
+                      "o": "boolean:equal"
+                    }
+                  ]
+                ]
+              },
+              "mapper": {
+                "url": "https://your-broker-or-bot.example.com/webhook",
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "X-WIRE-Status",
+                    "value": "{{2.data.status}}"
+                  },
+                  {
+                    "name": "X-WIRE-Shield-Status",
+                    "value": "{{if(2.data.shield_paused; \"PAUSED\"; \"ACTIVE\")}}"
+                  },
+                  {
+                    "name": "X-WIRE-Bias",
+                    "value": "{{2.data.directional_bias}}"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{{1}}",
+                "parseResponse": true,
+                "timeout": 5,
+                "rejectUnauthorized": true,
+                "followRedirect": true,
+                "gzip": true
+              },
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": -150,
+                  "name": "Forward Signal to Broker"
+                },
+                "restore": {}
+              }
+            },
+            {
+              "id": 5,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "status": "200",
+                "body": "{\"action\":\"forwarded\",\"trading_allowed\":true,\"status\":\"{{2.data.status}}\",\"shield_paused\":{{if(2.data.shield_paused; \"true\"; \"false\")}},\"shield_status\":\"{{if(2.data.shield_paused; \"PAUSED\"; \"ACTIVE\")}}\"}",
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-WIRE-Shield-Status",
+                    "value": "{{if(2.data.shield_paused; \"PAUSED\"; \"ACTIVE\")}}"
+                  }
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1200,
+                  "y": -150,
+                  "name": "Respond 200 OK"
+                },
+                "restore": {}
+              }
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 6,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "parameters": {},
+              "filter": {
+                "name": "Block Order (RED_LOCKOUT & Not Paused)",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.data.trading_allowed}}",
+                      "b": false,
+                      "o": "boolean:equal"
+                    },
+                    {
+                      "a": "{{2.data.shield_paused}}",
+                      "b": true,
+                      "o": "boolean:notequal"
+                    }
+                  ]
+                ]
+              },
+              "mapper": {
+                "status": "423",
+                "body": "{\"action\":\"blocked_by_wire\",\"trading_allowed\":false,\"shield_paused\":false,\"status\":\"{{2.data.status}}\",\"cooldown_remaining_seconds\":{{2.data.cooldown_remaining_seconds}},\"directional_bias\":{{2.data.directional_bias}},\"last_headline\":\"{{2.data.last_headline}}\"}",
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-WIRE-Status",
+                    "value": "{{2.data.status}}"
+                  },
+                  {
+                    "key": "X-WIRE-Shield-Status",
+                    "value": "ACTIVE"
+                  }
+                ]
+              },
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": 150,
+                  "name": "Respond 423 Locked (RED_LOCKOUT)"
+                },
+                "restore": {}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}

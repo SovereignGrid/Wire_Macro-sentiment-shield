@@ -1,0 +1,1140 @@
+openapi: 3.1.0
+info:
+  title: WIRE — Macro Sentiment Shield & Circuit-Breaker API
+  summary: WIRE — Macro Sentiment Shield
+  version: "3.2.0"
+  description: |
+    Production OpenAPI 3.1.0 specification for **WIRE — Macro Sentiment Shield & Circuit-Breaker API** (`WIRE — Macro Sentiment Shield`).
+
+    WIRE provides ultra-low-latency macro shock detection, directional sentiment bias scoring, and automated trading circuit-breaker lockouts over REST, Server-Sent Events (SSE), and WebSockets.
+
+    ### Authentication (Header-Only on REST & SSE)
+    Pass your subscriber API key in either HTTP header:
+    - `Authorization: Bearer wire_live_YOUR_API_KEY`
+    - `X-API-Key: wire_live_YOUR_API_KEY`
+
+    Query-parameter API keys (`?api_key=...`) are **disabled** on all REST and SSE endpoints (returns HTTP `401`). Header authentication is strongly preferred on `/v1/ws` as well.
+
+    ### Subscription Tier Limits
+    | Plan | Shared Concurrent Streams (WS + SSE) | REST Rate Limit (60s sliding window) |
+    | :--- | :--- | :--- |
+    | **Standard** | `1` active session total across `/v1/ws` and `/v1/stream` | `60` requests / minute |
+    | **Pro** | `3` active sessions total across `/v1/ws` and `/v1/stream` | `180` requests / minute |
+    | **Firm** | `5` active sessions total across `/v1/ws` and `/v1/stream` | `300` requests / minute |
+
+    ### Shield Pause Override (`shield_paused` & `paused_until`)
+    Subscribers and trading gates must inspect both `trading_allowed` and `shield_paused`:
+    - When `trading_allowed: false` **and** `shield_paused: false`, trading is locked (`RED_LOCKOUT`). Webhook gates should block incoming entries with **HTTP `423 Locked`**.
+    - When `shield_paused: true`, the circuit-breaker lockout is temporarily bypassed until `paused_until` (nullable ISO-8601 UTC timestamp, or `null` for an indefinite manual pause). Gates should allow and forward orders with `X-WIRE-Shield-Status: PAUSED`.
+    - Backward compatibility: `v3.1.0` servers omit `shield_paused` and `paused_until`; `v3.2.0+` servers emit them explicitly (clients default them to `false` and `null` when omitted).
+
+    ### Standard Response Headers & Error Codes
+    - **WIRE Headers:** `X-WIRE-Server`, `X-WIRE-Version`, `X-API-Version` (on `/v1/*`), and `X-WIRE-Error-Code` (set to `4009` on SSE concurrency cap rejections).
+    - **Rate-Limit Headers:** `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` (seconds on HTTP `429`).
+    - **HTTP Status Codes:** `401` (missing/invalid API key), `403` (revoked or expired API key), `429` (REST rate limit with `Retry-After`, or SSE concurrency cap with `X-WIRE-Error-Code: 4009`).
+    - **WebSocket Close Codes:** `4001` (unauthorized / invalid API key; `v3.1.0` servers may also close with RFC 6455 `1008`), `4003` (API key revoked or pass expired — halt reconnect loop), `4009` (shared WS+SSE concurrency limit exceeded).
+  contact:
+    name: SovereignGrid WIRE API Support
+    url: https://wire.sovereigngrid.app
+
+servers:
+  - url: https://wire.sovereigngrid.app
+    description: Production WIRE API server (HTTPS / WSS)
+  - url: http://127.0.0.1:8000
+    description: Local or staging development server (configurable override for testing)
+
+tags:
+  - name: Health
+    description: Public uptime and service readiness probes
+  - name: Circuit-Breaker Gate
+    description: Real-time macro lockout status and recent event history
+  - name: Real-Time Streams
+    description: Low-latency Server-Sent Events (SSE) and WebSocket streaming feeds
+
+security:
+  - BearerAuth: []
+  - ApiKeyHeader: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Public service health probe
+      description: |
+        Unauthenticated uptime and engine readiness probe suitable for external uptime monitors and load-balancer health checks.
+        Returns `HTTP 200` (`status: "online"`) when healthy and `HTTP 503` (`status: "degraded"`) post-warmup if `poll_loop_alive` is `false` or `healthy_feeds_count == 0`.
+      security: []
+      responses:
+        "200":
+          description: Service is online and reporting health telemetry.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: online
+                service: WIRE
+                version: "3.2.0"
+                timestamp: "2026-12-13T05:00:00Z"
+                engine_seeded: true
+                seeded_feeds_count: 15
+                healthy_feeds_count: 15
+                total_feeds: 15
+                uptime_seconds: 86400.5
+                last_poll_ts: 1797138000.2
+                poll_loop_alive: true
+                total_304_not_modified: 12450
+                total_events_24h: 342
+        "503":
+          description: "Service is degraded post-warmup (`poll_loop_alive=false` or `healthy_feeds_count=0`)."
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+    head:
+      tags: [Health]
+      operationId: headHealth
+      summary: Public service health HEAD probe
+      description: |
+        Unauthenticated `HEAD` uptime probe returning the same `200` / `503` status codes and WIRE headers as `GET /health` with an empty response body.
+      security: []
+      responses:
+        "200":
+          description: Service is online.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+        "503":
+          description: Service is degraded post-warmup.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+
+  /v1/status:
+    get:
+      tags: [Circuit-Breaker Gate]
+      operationId: getV1Status
+      summary: Get current macro circuit-breaker gate status
+      description: |
+        Returns the authoritative in-memory WIRE circuit-breaker gate snapshot (`GREEN_CLEAR` or `RED_LOCKOUT`), active cooldown remaining seconds, latest directional sentiment bias, matched shock triggers, and shield pause override state (`shield_paused`, `paused_until`).
+
+        Webhook gates (Cloudflare Workers, AWS Lambda, n8n, Make.com) should query this endpoint before routing orders to a broker:
+        - Allow if `trading_allowed === true || shield_paused === true`.
+        - Block with HTTP `423 Locked` if `trading_allowed === false && shield_paused !== true`.
+      responses:
+        "200":
+          description: Current WIRE circuit-breaker status snapshot.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+            X-API-Version:
+              $ref: "#/components/headers/X-API-Version"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/V1StatusResponse"
+              examples:
+                green_clear:
+                  summary: Normal trading allowed (GREEN_CLEAR)
+                  value:
+                    api_version: v1
+                    server: WIRE/3.2.0
+                    timestamp: "2026-12-06T13:30:05Z"
+                    trading_allowed: true
+                    status: GREEN_CLEAR
+                    shock_alert: false
+                    cooldown_remaining_seconds: 0
+                    directional_bias: 0.14
+                    last_headline: "Treasury yields steady ahead of afternoon auction"
+                    matched_triggers: []
+                    last_updated_utc: "2026-12-06T13:29:40Z"
+                    last_updated_ny: "2026-12-06 08:29:40 EST"
+                    shield_paused: false
+                    paused_until: null
+                    subscriber: Acme Quant Desk
+                    plan: pro
+                red_lockout:
+                  summary: Active macro lockout (RED_LOCKOUT)
+                  value:
+                    api_version: v1
+                    server: WIRE/3.2.0
+                    timestamp: "2026-12-06T13:31:00Z"
+                    trading_allowed: false
+                    status: RED_LOCKOUT
+                    shock_alert: true
+                    cooldown_remaining_seconds: 285
+                    directional_bias: -0.82
+                    last_headline: "BREAKING: Unexpected emergency central bank rate hike announced"
+                    matched_triggers: ["emergency", "rate hike"]
+                    last_updated_utc: "2026-12-06T13:30:45Z"
+                    last_updated_ny: "2026-12-06 08:30:45 EST"
+                    shield_paused: false
+                    paused_until: null
+                    subscriber: Acme Quant Desk
+                    plan: pro
+                shield_paused_bypass:
+                  summary: Lockout active on feed but bypassed via shield_paused
+                  value:
+                    api_version: v1
+                    server: WIRE/3.2.0
+                    timestamp: "2026-12-06T13:32:00Z"
+                    trading_allowed: false
+                    status: RED_LOCKOUT
+                    shock_alert: true
+                    cooldown_remaining_seconds: 225
+                    directional_bias: -0.82
+                    last_headline: "BREAKING: Unexpected emergency central bank rate hike announced"
+                    matched_triggers: ["emergency", "rate hike"]
+                    last_updated_utc: "2026-12-06T13:30:45Z"
+                    last_updated_ny: "2026-12-06 08:30:45 EST"
+                    shield_paused: true
+                    paused_until: "2026-12-06T14:00:00Z"
+                    subscriber: Acme Quant Desk
+                    plan: pro
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /v1/logs:
+    get:
+      tags: [Circuit-Breaker Gate]
+      operationId: getV1Logs
+      summary: Retrieve recent macro event history
+      description: |
+        Returns recent scored macro events from the in-memory ring buffer (up to 500 events) as both structured `events` objects and formatted `logs` lines.
+
+        **Version Compatibility Note (`status` query filter):**
+        - **WIRE `v3.2.0+`:** Queries the persistent SQLite `lockout_history` table when `?status=RED_LOCKOUT&limit=10` is supplied (surviving service restarts) and filters the in-memory ring buffer for `?status=GREEN_SCORED`, returning up to `limit` matching events directly.
+        - **WIRE `v3.1.0`:** Ignores the `status` query parameter and returns the latest `limit` events regardless of status. SDK clients and callers targeting mixed versions should request a sufficient window and apply graceful client-side filtering on `event.status === "RED_LOCKOUT" || event.shock_alert === true`.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of recent macro events to return (1 to 500).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 20
+          example: 10
+        - name: status
+          in: query
+          required: false
+          description: |
+            Optional event status filter (e.g., `RED_LOCKOUT` or `GREEN_SCORED`).
+            On `v3.2.0+`, `RED_LOCKOUT` queries the persistent SQLite `lockout_history` table and `GREEN_SCORED` filters the in-memory ring buffer; ignored on `v3.1.0` servers (clients should fall back to client-side filtering on `events`).
+          schema:
+            type: string
+            enum: [RED_LOCKOUT, GREEN_SCORED]
+          example: RED_LOCKOUT
+      responses:
+        "200":
+          description: Recent structured macro events and raw log lines.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+            X-API-Version:
+              $ref: "#/components/headers/X-API-Version"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/V1LogsResponse"
+              example:
+                api_version: v1
+                server: WIRE/3.2.0
+                timestamp: "2026-12-06T13:35:00Z"
+                total_logged_events: 148
+                returned_count: 1
+                events:
+                  - id: 42
+                    timestamp_utc: "2026-12-06T13:30:45Z"
+                    timestamp_ny: "2026-12-06 08:30:45 EST"
+                    status: RED_LOCKOUT
+                    shock_alert: true
+                    trigger_family: US_FOMC_DECISION
+                    cooldown_seconds: 300
+                    directional_bias: -0.82
+                    headline: "BREAKING: Unexpected emergency central bank rate hike announced"
+                    matched_triggers: ["emergency", "rate hike"]
+                    source: rss
+                    source_domain: federalreserve.gov
+                    raw: "[2026-12-06 08:30:45 EST | 2026-12-06T13:30:45Z] [RED_LOCKOUT (300s | Triggers: ['emergency', 'rate hike'])] [Bias: -0.8200] BREAKING: Unexpected emergency central bank rate hike announced (rss)"
+                logs:
+                  - "[2026-12-06 08:30:45 EST | 2026-12-06T13:30:45Z] [RED_LOCKOUT (300s | Triggers: ['emergency', 'rate hike'])] [Bias: -0.8200] BREAKING: Unexpected emergency central bank rate hike announced (rss)"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /v1/stream:
+    get:
+      tags: [Real-Time Streams]
+      operationId: streamV1Events
+      summary: Real-time Server-Sent Events (SSE) macro circuit-breaker stream
+      description: |
+        Opens a persistent `text/event-stream` SSE connection authenticated via `Authorization: Bearer wire_live_YOUR_API_KEY` or `X-API-Key: wire_live_YOUR_API_KEY`.
+
+        ### Stream Lifecycle & Wire Protocol
+        1. **Immediate Handshake:** Server emits `event: connection_established` with subscriber plan and active session counts.
+        2. **Immediate Hydration:** Server emits `event: state_snapshot` with the current `GREEN_CLEAR` / `RED_LOCKOUT` state, remaining cooldown, and `shield_paused` / `paused_until` fields so newly connected or reconnected clients hydrate instantaneously.
+        3. **Live Macro Events:** Server emits `event: macro_event` on each scored headline and `event: cooldown_cleared` immediately when a lockout is cleared.
+        4. **15-Second Keepalive Heartbeats:** Server emits `event: heartbeat` every `15` seconds of stream inactivity so clients and proxies can detect stale connections (recommended idle watchdog timeout: `45s`).
+        5. **Instant Revocation:** If the API key is revoked or expires mid-stream, the server emits `event: auth_revoked` (`code: 4003`) and terminates the stream; clients must stop reconnecting immediately.
+
+        ### Shared Concurrency Cap (`4009`)
+        SSE streams share the per-key concurrent connection pool with `/v1/ws` (**Standard:** `1`, **Pro:** `3`, **Firm:** `5`). Exceeding the cap returns **HTTP `429`** with header `X-WIRE-Error-Code: 4009`. Standard REST rate-limit rejections also return HTTP `429` with `Retry-After` (without `X-WIRE-Error-Code: 4009`).
+      responses:
+        "200":
+          description: |
+            Active SSE stream (`text/event-stream`). Each frame is formatted as `event: <type>\ndata: <JSON>\n\n` where `<JSON>` conforms to `WireStreamEvent`.
+          headers:
+            X-WIRE-Server:
+              $ref: "#/components/headers/X-WIRE-Server"
+            X-WIRE-Version:
+              $ref: "#/components/headers/X-WIRE-Version"
+            X-API-Version:
+              $ref: "#/components/headers/X-API-Version"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/WireStreamEvent"
+              examples:
+                sse_sequence:
+                  summary: Initial handshake, snapshot, and 15s heartbeat frames
+                  value: |
+                    event: connection_established
+                    data: {"type":"connection_established","api_version":"v1","server":"WIRE/3.2.0","transport":"sse","subscriber":"Acme Quant Desk","plan":"pro","max_ws_connections":3,"max_connections":3,"active_connections":1,"timestamp":"2026-12-06T13:30:00Z","status":"listening_for_macro_events"}
+
+                    event: state_snapshot
+                    data: {"type":"state_snapshot","api_version":"v1","server":"WIRE/3.2.0","timestamp":"2026-12-06T13:30:00Z","trading_allowed":true,"status":"GREEN_CLEAR","shock_alert":false,"cooldown_remaining_seconds":0,"directional_bias":0.14,"last_headline":"Treasury yields steady ahead of afternoon auction","matched_triggers":[],"last_updated_utc":"2026-12-06T13:29:40Z","last_updated_ny":"2026-12-06 08:29:40 EST","shield_paused":false,"paused_until":null}
+
+                    event: heartbeat
+                    data: {"type":"heartbeat","api_version":"v1","server":"WIRE/3.2.0","timestamp":"2026-12-06T13:30:15Z"}
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "429":
+          $ref: "#/components/responses/StreamLimitOrRateLimitError"
+
+  /v1/ws:
+    get:
+      tags: [Real-Time Streams]
+      operationId: connectV1WebSocket
+      summary: Real-time WebSocket macro circuit-breaker stream
+      description: |
+        Upgrades an HTTP/1.1 connection to a bidirectional WebSocket stream (`wss://wire.sovereigngrid.app/v1/ws`).
+
+        ### Authentication
+        Pass `Authorization: Bearer wire_live_YOUR_API_KEY` or `X-API-Key: wire_live_YOUR_API_KEY` on the WebSocket handshake request headers. (Header authentication is strongly recommended; avoid embedding keys in URLs where proxy logs can record them.)
+
+        ### Server-to-Client JSON Message Sequence
+        1. `connection_established` (transport: `"ws"`, plan, active/max shared sessions)
+        2. `state_snapshot` (authoritative `trading_allowed`, `status`, `cooldown_remaining_seconds`, `shield_paused`, `paused_until`)
+        3. Live broadcasts: `macro_event`, `cooldown_cleared`, `heartbeat`, `pong`
+        4. Terminal error frames before socket close: `auth_error`, `auth_revoked`, `connection_limit_exceeded`
+
+        ### Client-to-Server Keepalive
+        Send plain text `"ping"` at any time; the server replies with a `pong` JSON frame (`{"type":"pong","timestamp":"..."}`).
+
+        ### WebSocket Close Codes
+        | Close Code | Event Type | Meaning & Client Action |
+        | :--- | :--- | :--- |
+        | **`4001`** (or `1008` on `v3.1.0`) | `auth_error` | Missing or invalid API key. Verify key configuration and do not retry blindly. |
+        | **`4003`** | `auth_revoked` / `auth_error` | API key has been revoked or prepaid pass has expired. **Halt reconnect loop immediately.** |
+        | **`4009`** | `connection_limit_exceeded` | Shared WS + SSE concurrent session limit exceeded (**Standard:** `1`, **Pro:** `3`, **Firm:** `5`). Close excess sessions before reconnecting. |
+        | **`1001`** | *(graceful close)* | Server shutting down or restarting. Reconnect with exponential backoff + jitter. |
+      parameters:
+        - name: Upgrade
+          in: header
+          required: true
+          schema:
+            type: string
+            const: websocket
+        - name: Connection
+          in: header
+          required: true
+          schema:
+            type: string
+            const: Upgrade
+      responses:
+        "101":
+          description: |
+            Switching Protocols — WebSocket connection upgraded. Server emits JSON text frames conforming to `WireStreamEvent` (including `connection_established`, `state_snapshot`, `macro_event`, `cooldown_cleared`, `heartbeat`, `pong`, `auth_error`, `auth_revoked`, and `connection_limit_exceeded`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WireStreamEvent"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "429":
+          $ref: "#/components/responses/StreamLimitOrRateLimitError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: WIRE API Key
+      description: |
+        Recommended header authentication. Pass your subscriber API key as a Bearer token:
+        `Authorization: Bearer wire_live_YOUR_API_KEY`
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Alternative header authentication for tools that prefer a dedicated API key header:
+        `X-API-Key: wire_live_YOUR_API_KEY`
+
+  headers:
+    X-WIRE-Server:
+      description: WIRE server product and release identifier.
+      schema:
+        type: string
+        example: WIRE/3.2.0
+    X-WIRE-Version:
+      description: WIRE server semantic version.
+      schema:
+        type: string
+        example: "3.2.0"
+    X-API-Version:
+      description: Public API major version identifier on `/v1/*` routes.
+      schema:
+        type: string
+        example: v1
+    X-WIRE-Error-Code:
+      description: |
+        Machine-readable WIRE error code on specialized rejections.
+        Set to `"4009"` when `/v1/stream` rejects a connection due to the shared WS+SSE concurrency cap (HTTP `429`).
+      schema:
+        type: string
+        enum: ["4001", "4003", "4009"]
+        example: "4009"
+    X-RateLimit-Limit:
+      description: Maximum REST requests permitted per 60-second sliding window (`60` for Standard, `180` for Pro).
+      schema:
+        type: integer
+        example: 60
+    X-RateLimit-Remaining:
+      description: Remaining REST requests in the current 60-second sliding window.
+      schema:
+        type: integer
+        example: 59
+    Retry-After:
+      description: Seconds the client must wait before retrying after an HTTP `429` rate-limit rejection.
+      schema:
+        type: integer
+        minimum: 1
+        example: 12
+
+  responses:
+    UnauthorizedError:
+      description: HTTP `401` — Missing API key, invalid API key, or forbidden query-parameter key usage.
+      headers:
+        X-WIRE-Server:
+          $ref: "#/components/headers/X-WIRE-Server"
+        X-WIRE-Version:
+          $ref: "#/components/headers/X-WIRE-Version"
+        X-API-Version:
+          $ref: "#/components/headers/X-API-Version"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            detail: "Unauthorized: Invalid API key."
+
+    ForbiddenError:
+      description: HTTP `403` (equivalent to streaming code `4003`) — API key has been revoked or prepaid pass has expired. Stop retrying immediately.
+      headers:
+        X-WIRE-Server:
+          $ref: "#/components/headers/X-WIRE-Server"
+        X-WIRE-Version:
+          $ref: "#/components/headers/X-WIRE-Version"
+        X-API-Version:
+          $ref: "#/components/headers/X-API-Version"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            detail: "Forbidden: API key has been revoked."
+
+    RateLimitError:
+      description: HTTP `429` — Per-key 60-second sliding-window REST rate limit exceeded (`60/min` Standard, `180/min` Pro). Honor the `Retry-After` header.
+      headers:
+        X-WIRE-Server:
+          $ref: "#/components/headers/X-WIRE-Server"
+        X-WIRE-Version:
+          $ref: "#/components/headers/X-WIRE-Version"
+        X-API-Version:
+          $ref: "#/components/headers/X-API-Version"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            detail: "Rate limit exceeded (60 req/min for 'standard' plan)."
+
+    StreamLimitOrRateLimitError:
+      description: |
+        HTTP `429` — Either:
+        1. **Shared WS+SSE concurrency cap exceeded (`X-WIRE-Error-Code: 4009`)**: Standard allows `1` concurrent stream; Pro allows `3`; Firm allows `5`.
+        2. **REST rate limit exceeded (`Retry-After` present)**: Wait at least `Retry-After` seconds before reconnecting.
+      headers:
+        X-WIRE-Server:
+          $ref: "#/components/headers/X-WIRE-Server"
+        X-WIRE-Version:
+          $ref: "#/components/headers/X-WIRE-Version"
+        X-API-Version:
+          $ref: "#/components/headers/X-API-Version"
+        X-WIRE-Error-Code:
+          $ref: "#/components/headers/X-WIRE-Error-Code"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            concurrency_cap_4009:
+              summary: Shared WS+SSE session cap reached (4009)
+              value:
+                detail: "Concurrent connection limit reached (1 max for 'standard' plan across WS & SSE streams)."
+            rate_limited_429:
+              summary: Sliding-window rate limit exceeded (429)
+              value:
+                detail: "Rate limit exceeded (60 req/min for 'standard' plan)."
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          description: Human-readable error explanation.
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - engine_seeded
+        - seeded_feeds_count
+        - healthy_feeds_count
+        - total_feeds
+        - uptime_seconds
+        - poll_loop_alive
+        - total_304_not_modified
+        - total_events_24h
+      properties:
+        status:
+          type: string
+          example: online
+        service:
+          type: string
+          example: WIRE
+        version:
+          type: string
+          example: "3.2.0"
+        timestamp:
+          type: string
+          format: date-time
+        engine_seeded:
+          type: boolean
+        seeded_feeds_count:
+          type: integer
+          minimum: 0
+        healthy_feeds_count:
+          type: integer
+          minimum: 0
+        total_feeds:
+          type: integer
+          minimum: 0
+        uptime_seconds:
+          type: number
+          minimum: 0
+        last_poll_ts:
+          type: ["number", "null"]
+          description: Unix epoch timestamp of the most recent feed poll, or null before first poll.
+        poll_loop_alive:
+          type: boolean
+        total_304_not_modified:
+          type: integer
+          minimum: 0
+        total_events_24h:
+          type: integer
+          minimum: 0
+
+    V1StatusResponse:
+      type: object
+      required:
+        - api_version
+        - server
+        - timestamp
+        - trading_allowed
+        - status
+        - shock_alert
+        - cooldown_remaining_seconds
+        - directional_bias
+        - last_headline
+        - matched_triggers
+        - last_updated_utc
+        - last_updated_ny
+        - subscriber
+        - plan
+      properties:
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC ISO-8601 response generation timestamp.
+        trading_allowed:
+          type: boolean
+          description: Authoritative circuit-breaker gate boolean (`true` = GREEN_CLEAR, `false` = RED_LOCKOUT).
+        status:
+          type: string
+          enum: [GREEN_CLEAR, RED_LOCKOUT]
+          description: Human-readable circuit-breaker gate state.
+        shock_alert:
+          type: boolean
+          description: Indicates whether a macro shock lockout is currently active.
+        cooldown_remaining_seconds:
+          type: integer
+          minimum: 0
+          description: Seconds remaining until active RED_LOCKOUT automatically clears (`0` when GREEN_CLEAR).
+        directional_bias:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+          description: Normalized macro sentiment bias score from `-1.0` (bearish) to `+1.0` (bullish).
+        last_headline:
+          type: string
+          description: Most recently evaluated macro headline.
+        matched_triggers:
+          type: array
+          items:
+            type: string
+          description: High-impact macro trigger keywords matched on the active shock event.
+        last_updated_utc:
+          type: string
+          format: date-time
+          description: UTC ISO-8601 timestamp of the last macro state update.
+        last_updated_ny:
+          type: string
+          description: New York (`America/New_York`) formatted timestamp of the last macro state update.
+        shield_paused:
+          type: boolean
+          default: false
+          description: |
+            When `true`, the WIRE circuit-breaker lockout is temporarily paused/bypassed.
+            Trading gates must allow orders while `shield_paused === true` even if `trading_allowed === false` (`RED_LOCKOUT`), annotating forwarded requests with `X-WIRE-Shield-Status: PAUSED`.
+            Defaults to `false` when omitted by `v3.1.0` servers.
+        paused_until:
+          type: ["string", "null"]
+          format: date-time
+          default: null
+          description: |
+            Nullable UTC ISO-8601 timestamp indicating when `shield_paused` automatically expires (`null` when not paused or when paused indefinitely until manually resumed).
+            Defaults to `null` when omitted by `v3.1.0` servers.
+        subscriber:
+          type: string
+          description: Authenticated subscriber display name.
+        plan:
+          type: string
+          description: Subscriber plan tier (`standard`, `pro`, or `firm`).
+          example: standard
+
+    V1LogEntry:
+      type: object
+      required:
+        - status
+        - shock_alert
+        - cooldown_seconds
+        - directional_bias
+        - headline
+        - matched_triggers
+        - source
+        - raw
+      properties:
+        id:
+          type: ["integer", "null"]
+          description: Persistent SQLite `lockout_history` row ID when returned from `RED_LOCKOUT` history (`null` for in-memory ring-buffer entries).
+        timestamp_utc:
+          type: ["string", "null"]
+          format: date-time
+        timestamp_ny:
+          type: ["string", "null"]
+        status:
+          type: string
+          description: Event status classification (e.g., `RED_LOCKOUT`, `GREEN_SCORED`, or `UNKNOWN`).
+        shock_alert:
+          type: boolean
+          default: false
+        trigger_family:
+          type: ["string", "null"]
+          description: Matched macro trigger family identifier (e.g., `US_CPI`, `US_FOMC_DECISION`, `US_NFP`), or `null` when unavailable.
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+          default: 0
+        directional_bias:
+          type: number
+          default: 0.0
+        headline:
+          type: string
+        matched_triggers:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+          default: rss
+        source_domain:
+          type: ["string", "null"]
+          description: Normalized source feed hostname (e.g., `bls.gov`, `federalreserve.gov`), or `null` when unavailable.
+        raw:
+          type: string
+          description: Formatted single-line ledger string.
+
+    V1LogsResponse:
+      type: object
+      required:
+        - api_version
+        - server
+        - timestamp
+        - total_logged_events
+        - returned_count
+        - events
+        - logs
+      properties:
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+        total_logged_events:
+          type: integer
+          minimum: 0
+        returned_count:
+          type: integer
+          minimum: 0
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/V1LogEntry"
+        logs:
+          type: array
+          items:
+            type: string
+
+    ConnectionEstablishedEvent:
+      type: object
+      required:
+        - type
+        - api_version
+        - server
+        - transport
+        - subscriber
+        - plan
+        - max_ws_connections
+        - max_connections
+        - active_connections
+        - timestamp
+        - status
+      properties:
+        type:
+          type: string
+          const: connection_established
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        transport:
+          type: string
+          enum: [ws, sse]
+        subscriber:
+          type: string
+        plan:
+          type: string
+          example: standard
+        max_ws_connections:
+          type: integer
+          minimum: 1
+          description: Shared concurrent stream cap (`1` for Standard, `3` for Pro, `5` for Firm).
+        max_connections:
+          type: integer
+          minimum: 1
+          description: Canonical alias for `max_ws_connections`.
+        active_connections:
+          type: integer
+          minimum: 1
+          description: Current active WS + SSE connections held by this API key.
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: string
+          example: listening_for_macro_events
+
+    StateSnapshotEvent:
+      type: object
+      required:
+        - type
+        - api_version
+        - server
+        - timestamp
+        - trading_allowed
+        - status
+        - shock_alert
+        - cooldown_remaining_seconds
+        - directional_bias
+        - last_headline
+        - matched_triggers
+        - last_updated_utc
+        - last_updated_ny
+      properties:
+        type:
+          type: string
+          const: state_snapshot
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+        trading_allowed:
+          type: boolean
+        status:
+          type: string
+          enum: [GREEN_CLEAR, RED_LOCKOUT]
+        shock_alert:
+          type: boolean
+        cooldown_remaining_seconds:
+          type: integer
+          minimum: 0
+        directional_bias:
+          type: number
+        last_headline:
+          type: string
+        matched_triggers:
+          type: array
+          items:
+            type: string
+        last_updated_utc:
+          type: string
+          format: date-time
+        last_updated_ny:
+          type: string
+        shield_paused:
+          type: boolean
+          default: false
+          description: Current shield pause bypass state (`false` when omitted on `v3.1.0`).
+        paused_until:
+          type: ["string", "null"]
+          format: date-time
+          default: null
+          description: Nullable UTC ISO-8601 expiry timestamp for `shield_paused` (`null` when not paused or omitted on `v3.1.0`).
+
+    MacroEventPayload:
+      type: object
+      required:
+        - type
+        - api_version
+        - server
+        - timestamp
+        - timestamp_ny
+        - headline
+        - directional_bias
+        - shock_alert
+        - trading_allowed
+        - status
+        - cooldown_seconds
+        - cooldown_remaining_seconds
+        - matched_triggers
+        - source
+      properties:
+        type:
+          type: string
+          const: macro_event
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+        timestamp_ny:
+          type: string
+        headline:
+          type: string
+        directional_bias:
+          type: number
+        shock_alert:
+          type: boolean
+        trading_allowed:
+          type: boolean
+        status:
+          type: string
+          enum: [GREEN_CLEAR, RED_LOCKOUT]
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+        cooldown_remaining_seconds:
+          type: integer
+          minimum: 0
+        matched_triggers:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+        shield_paused:
+          type: boolean
+          default: false
+          description: Whether the shield circuit-breaker is currently paused/bypassed (`false` when omitted on `v3.1.0`).
+        paused_until:
+          type: ["string", "null"]
+          format: date-time
+          default: null
+          description: Nullable UTC ISO-8601 timestamp when `shield_paused` ends (`null` when omitted on `v3.1.0`).
+
+    CooldownClearedEvent:
+      type: object
+      required:
+        - type
+        - api_version
+        - server
+        - timestamp
+        - timestamp_ny
+        - trading_allowed
+        - status
+        - shock_alert
+        - cooldown_remaining_seconds
+        - reason
+        - cleared_by
+      properties:
+        type:
+          type: string
+          const: cooldown_cleared
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+        timestamp_ny:
+          type: string
+        trading_allowed:
+          type: boolean
+          const: true
+        status:
+          type: string
+          const: GREEN_CLEAR
+        shock_alert:
+          type: boolean
+          const: false
+        cooldown_remaining_seconds:
+          type: integer
+          const: 0
+        reason:
+          type: string
+          example: admin_override
+        cleared_by:
+          type: string
+          example: admin
+        shield_paused:
+          type: boolean
+          default: false
+          description: Current shield pause bypass state after clear (`false` when omitted on `v3.1.0`).
+        paused_until:
+          type: ["string", "null"]
+          format: date-time
+          default: null
+          description: Nullable UTC ISO-8601 timestamp when `shield_paused` ends (`null` when omitted on `v3.1.0`).
+
+    HeartbeatEvent:
+      type: object
+      required: [type, api_version, server, timestamp]
+      properties:
+        type:
+          type: string
+          const: heartbeat
+        api_version:
+          type: string
+          example: v1
+        server:
+          type: string
+          example: WIRE/3.2.0
+        timestamp:
+          type: string
+          format: date-time
+
+    PongEvent:
+      type: object
+      required: [type, timestamp]
+      properties:
+        type:
+          type: string
+          const: pong
+        timestamp:
+          type: string
+          format: date-time
+
+    AuthErrorEvent:
+      type: object
+      required: [type, code, message]
+      properties:
+        type:
+          type: string
+          const: auth_error
+        code:
+          type: integer
+          description: Error / WebSocket close code (`4001`, `1008`, or `4003`).
+          example: 4001
+        message:
+          type: string
+          example: "Unauthorized: Invalid API key."
+
+    AuthRevokedEvent:
+      type: object
+      required: [type, code, message]
+      properties:
+        type:
+          type: string
+          const: auth_revoked
+        code:
+          type: integer
+          const: 4003
+        message:
+          type: string
+          example: "API key revoked"
+
+    ConnectionLimitExceededEvent:
+      type: object
+      required:
+        - type
+        - code
+        - plan
+        - max_ws_connections
+        - max_connections
+        - active_connections
+        - message
+      properties:
+        type:
+          type: string
+          const: connection_limit_exceeded
+        code:
+          type: integer
+          const: 4009
+        plan:
+          type: string
+          example: standard
+        max_ws_connections:
+          type: integer
+          example: 1
+        max_connections:
+          type: integer
+          example: 1
+        active_connections:
+          type: integer
+          example: 1
+        message:
+          type: string
+          example: "Concurrent connection limit reached (1 max for 'standard' plan across WS & SSE streams)."
+
+    WireStreamEvent:
+      description: Union of all JSON event frames emitted by `GET /v1/stream` (SSE) and `GET /v1/ws` (WebSocket).
+      oneOf:
+        - $ref: "#/components/schemas/ConnectionEstablishedEvent"
+        - $ref: "#/components/schemas/StateSnapshotEvent"
+        - $ref: "#/components/schemas/MacroEventPayload"
+        - $ref: "#/components/schemas/CooldownClearedEvent"
+        - $ref: "#/components/schemas/HeartbeatEvent"
+        - $ref: "#/components/schemas/PongEvent"
+        - $ref: "#/components/schemas/AuthErrorEvent"
+        - $ref: "#/components/schemas/AuthRevokedEvent"
+        - $ref: "#/components/schemas/ConnectionLimitExceededEvent"
+      discriminator:
+        propertyName: type
+        mapping:
+          connection_established: "#/components/schemas/ConnectionEstablishedEvent"
+          state_snapshot: "#/components/schemas/StateSnapshotEvent"
+          macro_event: "#/components/schemas/MacroEventPayload"
+          cooldown_cleared: "#/components/schemas/CooldownClearedEvent"
+          heartbeat: "#/components/schemas/HeartbeatEvent"
+          pong: "#/components/schemas/PongEvent"
+          auth_error: "#/components/schemas/AuthErrorEvent"
+          auth_revoked: "#/components/schemas/AuthRevokedEvent"
+          connection_limit_exceeded: "#/components/schemas/ConnectionLimitExceededEvent"

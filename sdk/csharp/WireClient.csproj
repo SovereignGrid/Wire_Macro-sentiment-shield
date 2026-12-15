@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>WireSdk</AssemblyName>
+    <RootNamespace>WireSdk</RootNamespace>
+    <Version>3.2.0</Version>
+    <Product>WIRE — Macro Sentiment Shield &amp; Circuit-Breaker API</Product>
+    <Company>SovereignGrid</Company>
+    <Description>Zero-dependency C# / .NET subscriber SDK for WIRE — Macro Sentiment Shield &amp; Circuit-Breaker API (WebSocket, SSE, REST).</Description>
+    <Deterministic>true</Deterministic>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Core zero-dependency client only; NinjaTrader 8 AddOn/Indicator/Strategy files are excluded -->
+    <Compile Include="WireClient.cs" />
+  </ItemGroup>
+</Project>

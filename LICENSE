@@ -1,0 +1,50 @@
+MIT License
+
+Copyright (c) 2026 Sovereign Grid (https://sovereigngrid.app)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+TRADING-API INFORMATIONAL TELEMETRY & NO-FINANCIAL-ADVICE DISCLAIMER
+================================================================================
+
+1. Informational Signal Only — Not Financial Advice:
+   WIRE — Macro Sentiment Shield & Circuit-Breaker API, its client SDKs,
+   relays, OpenAPI specification, and documentation provide automated
+   macroeconomic headline classification, deterministic lockout timers, and
+   FinBERT sentiment telemetry strictly as an informational and technical
+   risk-workflow tool. Nothing in this repository or returned by the WIRE API
+   constitutes investment advice, trading advice, financial advice, or a
+   solicitation or recommendation to buy, sell, hold, or flatten any financial
+   instrument, futures contract, currency, security, or digital asset.
+
+2. Best-Effort External Telemetry:
+   WIRE ingests macroeconomic disclosures from public third-party wires and
+   official government RSS publishers. Upstream embargoes, CDN propagation
+   delays, rate limits, phrasing anomalies, or network outages may delay, omit,
+   or alter event delivery. Telemetry is provided "as-is" and "best-effort"
+   without warranty of uninterrupted uptime or 100% event capture.
+
+3. Subscriber Responsibility for Execution & Risk Controls:
+   Automated trading involves substantial risk of loss. You retain sole and
+   exclusive responsibility for order routing, broker connectivity, position
+   sizing, margin compliance, broker-native stop-losses, client fail_mode
+   ("closed" vs. "open"), risk-reducing exit routing, and shield_paused
+   overrides. WIRE never accesses brokerage accounts and never executes,
+   modifies, or cancels broker orders on your behalf.
