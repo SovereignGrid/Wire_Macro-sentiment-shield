@@ -2,7 +2,7 @@
 
 ## Cloud, Serverless & No-Code Integration Guide (`WIRE — Macro Sentiment Shield`)
 
-Protect **TradingView webhook alerts**, **Cloudflare Workers**, **AWS Lambda**, **Node.js services**, **n8n**, and **Make.com** automations from unscheduled macro headline shocks without writing a custom trading engine.
+Protect **any HTTP webhook execution pipeline** — including **TradingView**, **TrendSpider**, **PineConnector**, **3Commas**, **WunderTrading**, **Zapier**, **Make.com**, **n8n**, **Cloudflare Workers**, **AWS Lambda**, **Node.js services**, and **custom JSON `POST` webhooks** — from unscheduled macro headline shocks without writing a custom trading engine.
 
 - **Production REST / SSE Base URL:** `https://wire.sovereigngrid.app`
 - **Production WebSocket URL:** `wss://wire.sovereigngrid.app/v1/ws`
@@ -11,7 +11,29 @@ Protect **TradingView webhook alerts**, **Cloudflare Workers**, **AWS Lambda**, 
   - **Standard:** `1` shared concurrent stream (WS + SSE combined) · `60` REST req/min
   - **Pro:** `3` shared concurrent streams (WS + SSE combined) · `180` REST req/min
   - **Firm:** `5` shared concurrent streams (WS + SSE combined) · `300` REST req/min
-- **Companion Guides:** [Python Quickstart](./PYTHON_QUICKSTART.md) | [NinjaTrader 8 / C# Guide](./NINJATRADER8_CSHARP_GUIDE.md) | [Cloud SDK Reference](../sdk/cloud/README.md) | [OpenAPI 3.1.0 Spec](../sdk/cloud/openapi_v1.yaml)
+- **Companion Guides:** [How-To-Use & Dashboard Guide](./HOW_TO_USE_AND_DASHBOARD_GUIDE.md) | [Troubleshooting & FAQ Guide](./TROUBLESHOOTING_AND_FAQ.md) | [Python Quickstart](./PYTHON_QUICKSTART.md) | [NinjaTrader 8 / C# Guide](./NINJATRADER8_CSHARP_GUIDE.md) | [Cloud SDK Reference](../sdk/cloud/README.md) | [OpenAPI 3.1.0 Spec](../sdk/cloud/openapi_v1.yaml)
+
+---
+
+## Universal Webhook Architecture (Connects to Any HTTP Webhook)
+
+WIRE operates as a **payload-agnostic macro risk gate** between any signal generator and any execution destination. It never forces a proprietary broker JSON schema or restricts you to a closed list of platforms:
+
+```text
+Any Incoming Webhook       WIRE Decision Layer         Any Outgoing Webhook
+--------------------       -------------------         --------------------
+TradingView / TrendSpider  -> Relay / GET /v1/status -> 200 OK (Forward Raw)
+PineConnector / 3Commas       (trading_allowed===true    (PineConnector /
+Zapier / Make.com / n8n        || shield_paused===true)   WunderTrading /
+Custom JSON POST Signal                 │                 Custom Broker API)
+                                        ▼ (RED_LOCKOUT & Not Paused)
+                                 HTTP 423 Locked
+                              (Entry Safely Blocked)
+```
+
+- **Payload-Agnostic Pass-Through:** Your relay checks `GET https://wire.sovereigngrid.app/v1/status` using your header API key (`Authorization: Bearer ...` or `X-API-Key: ...`). When `trading_allowed === true || shield_paused === true`, your incoming JSON body passes downstream untouched with `X-WIRE-Shield-Status: ACTIVE` (or `PAUSED`); during an active unpaused `RED_LOCKOUT`, the gate rejects the entry with **`HTTP 423 Locked`**.
+- **Works With Any HTTP Webhook Stack (Examples, Never a Closed List):** Use WIRE with **TradingView**, **TrendSpider**, **PineConnector**, **3Commas**, **WunderTrading**, **Zapier**, **Make.com**, **n8n**, **Cloudflare Workers**, **AWS Lambda**, or any **custom JSON `POST` webhook** (proprietary signal routers, Discord/Telegram execution bridges, or self-hosted FastAPI/Express/Go/Python relays).
+- **Options A–E Are Reference Templates:** The Cloudflare Worker, AWS Lambda, Node.js SSE, n8n, and Make.com blueprints below demonstrate this universal pattern out of the box—any HTTP client capable of `GET /v1/status` with a request header can enforce the identical gate in ~5 lines of code.
 
 ---
 
@@ -441,6 +463,8 @@ Passing `?api_key=...` in the URL query string is **disabled** and immediately r
 
 ## 8. Related Guides & Resources
 
+- **[How-To-Use & Dashboard Guide](./HOW_TO_USE_AND_DASHBOARD_GUIDE.md)** — WIRE Shield Control Card (`sovereigngrid.app/dashboard/wire`), soft-bypass Pause/Resume, atomic Key Rotation, and `fail_mode` strategy guidance.
+- **[Troubleshooting & FAQ Guide](./TROUBLESHOOTING_AND_FAQ.md)** — Step-1 `/health` diagnostics, `4001`/`4003`/`4009`/`423`/`429` error resolution, SSE heartbeats, proxy/TLS fixes, and billing/tier FAQ.
 - **[Python Quickstart Guide](./PYTHON_QUICKSTART.md)** — `WireClient` & `AsyncWireClient` WebSocket/SSE streams, `shield_paused` bypass, and O(1) `is_trading_safe()` entry gate.
 - **[NinjaTrader 8 & C# Integration Guide](./NINJATRADER8_CSHARP_GUIDE.md)** — `WIRE_NinjaTrader8_AddOn.zip` (`WireClient.cs`, `WireNT8Bridge.cs`, `WireStatusHUD.cs`, `WireSampleStrategy.cs`) NinjaScript integration and Windows setup.
 - **[Cloud, Serverless & No-Code SDK README](../sdk/cloud/README.md)** — Quick reference for all files in `sdk/cloud/`.

@@ -23,9 +23,11 @@
 <p align="center">
   <a href="WHITEPAPER.md">Technical Whitepaper (Markdown)</a> ·
   <a href="docs/WHITEPAPER.pdf">Whitepaper PDF</a> ·
+  <a href="docs/HOW_TO_USE_AND_DASHBOARD_GUIDE.md">Dashboard &amp; Usage Guide</a> ·
   <a href="docs/PYTHON_QUICKSTART.md">Python Guide</a> ·
   <a href="docs/NINJATRADER8_CSHARP_GUIDE.md">NinjaTrader 8 / C# Guide</a> ·
-  <a href="docs/CLOUD_NOCODE_GUIDE.md">Cloud &amp; No-Code Guide</a> ·
+  <a href="docs/CLOUD_NOCODE_GUIDE.md">Cloud &amp; Universal Webhooks</a> ·
+  <a href="docs/TROUBLESHOOTING_AND_FAQ.md">Troubleshooting &amp; FAQ</a> ·
   <a href="openapi_v1.yaml">OpenAPI 3.1.0 Spec</a>
 </p>
 
@@ -150,7 +152,7 @@ Full 3-click import guide, `WireStatusHUD` setup & standalone `.NET` examples: *
 </details>
 
 <details>
-<summary><strong>Cloud, Serverless &amp; No-Code (<code>sdk/cloud/</code> — Cloudflare Workers, AWS Lambda, Node SSE, n8n, Make.com)</strong></summary>
+<summary><strong>Cloud, Serverless &amp; Universal HTTP Webhooks (<code>sdk/cloud/</code> — Connects to Any HTTP Webhook)</strong></summary>
 
 Run a zero-dependency Node.js 18+/22+ SSE smoke test against `https://wire.sovereigngrid.app`:
 
@@ -160,11 +162,11 @@ WIRE_BASE_URL="https://wire.sovereigngrid.app" \
   node sdk/cloud/wire_sse_relay.mjs --smoke
 ```
 
-Or deploy `sdk/cloud/cloudflare_worker_relay.js` / `sdk/cloud/aws_lambda_gate.mjs` between TradingView alerts and your broker webhook:
+Or gate **any HTTP webhook pipeline** (TradingView, TrendSpider, PineConnector, 3Commas, WunderTrading, Zapier, Make.com, n8n, Cloudflare Workers, AWS Lambda, or custom JSON `POST` webhooks) with `sdk/cloud/cloudflare_worker_relay.js` or `sdk/cloud/aws_lambda_gate.mjs`:
 - **`GREEN_CLEAR` / `PAUSED`:** Forwards payload downstream (`HTTP 200 OK`, `X-WIRE-Shield-Status: ACTIVE` or `PAUSED`).
 - **`RED_LOCKOUT` (Armed):** Blocks order execution (`HTTP 423 Locked`, `{"action": "blocked_by_wire", ...}`).
 
-Full Cloudflare, Lambda, n8n & Make.com blueprints: **[Cloud & No-Code Guide](docs/CLOUD_NOCODE_GUIDE.md)** · **[SDK README](sdk/cloud/README.md)**
+Full Universal Webhook Architecture, Cloudflare, Lambda, n8n &amp; Make.com blueprints: **[Cloud &amp; Universal Webhook Guide](docs/CLOUD_NOCODE_GUIDE.md)** · **[SDK README](sdk/cloud/README.md)**
 
 </details>
 
@@ -176,11 +178,13 @@ Full Cloudflare, Lambda, n8n & Make.com blueprints: **[Cloud & No-Code Guide](do
 | :--- | :--- |
 | **[WHITEPAPER.md](WHITEPAPER.md)** | Full technical architecture, audited 8-day soak scorecard, dual-loop `15/15` feed design, fail-safe matrix, and security model. |
 | **[docs/WHITEPAPER.pdf](docs/WHITEPAPER.pdf)** | Print-ready PDF edition of the `v3.2.0` Technical Whitepaper. |
+| **[docs/HOW_TO_USE_AND_DASHBOARD_GUIDE.md](docs/HOW_TO_USE_AND_DASHBOARD_GUIDE.md)** | `sovereigngrid.app` WIRE Shield Control Card manual (`GREEN_CLEAR`, `RED_LOCKOUT`, `PAUSED` soft bypass, atomic Key Rotation, `fail_mode` matrix, and code patterns). |
 | **[docs/PYTHON_QUICKSTART.md](docs/PYTHON_QUICKSTART.md)** | End-to-end Python bot integration guide with 5 verified walkthrough screenshots (`WireClient`, `AsyncWireClient`, `4003` halt, `pytest`). |
 | **[docs/NINJATRADER8_CSHARP_GUIDE.md](docs/NINJATRADER8_CSHARP_GUIDE.md)** | 3-click NinjaTrader 8 Add-On import, `WireStatusHUD` chart overlay, `WireSampleStrategy`, and standalone `.NET` integration (7 screenshots). |
-| **[docs/CLOUD_NOCODE_GUIDE.md](docs/CLOUD_NOCODE_GUIDE.md)** | TradingView → Cloudflare Workers / AWS Lambda (`HTTP 200` vs `HTTP 423 Locked`), Node SSE relay, n8n, and Make.com blueprints (5 screenshots). |
+| **[docs/CLOUD_NOCODE_GUIDE.md](docs/CLOUD_NOCODE_GUIDE.md)** | Universal HTTP Webhook Architecture + Cloudflare Workers, AWS Lambda (`HTTP 200` vs `HTTP 423 Locked`), Node SSE relay, n8n, and Make.com blueprints (5 screenshots). |
+| **[docs/TROUBLESHOOTING_AND_FAQ.md](docs/TROUBLESHOOTING_AND_FAQ.md)** | Step-1 `/health` diagnostics, `4001`/`4003`/`4009`/`423`/`429` resolution playbooks, SSE `15s` heartbeats & proxy buffering, NT8 `F5`/`Sim101`, TLS/proxy fixes, and FAQ. |
 | **[openapi_v1.yaml](openapi_v1.yaml)** | Canonical OpenAPI `3.1.0` contract for `/health`, `/v1/status`, `/v1/logs`, `/v1/stream`, and `/v1/ws` (synced with [`sdk/cloud/openapi_v1.yaml`](sdk/cloud/openapi_v1.yaml)). |
-| **[CHECKSUMS.sha256](CHECKSUMS.sha256)** | SHA-256 verification checksums for release documentation, OpenAPI contract, and core SDK artifacts. |
+| **[CHECKSUMS.sha256](CHECKSUMS.sha256)** | SHA-256 verification checksums for all public documentation (`WHITEPAPER.{md,pdf}` and all 5 guides), OpenAPI contract, and core SDK artifacts. |
 
 ---
 
