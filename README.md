@@ -33,7 +33,17 @@
   <img src="assets/wire-og-card-1200x630.png" alt="WIRE — Macro Sentiment Shield Overview" width="100%">
 </p>
 
-<!-- VIDEO EMBED SLOT -->
+### 60-Second Live Walkthrough (`v3.2.0` — Silent 1080p60)
+
+<p align="center">
+  <a href="https://sovereigngrid.app/wire#demo">
+    <img src="assets/wire_launch_poster_1080p.png" alt="Watch the 60-second WIRE v3.2.0 live walkthrough (Shield Control Card, Python SDK, NinjaTrader 8, Universal HTTP Webhooks, and 8-Day Audited Soak)" width="100%">
+  </a>
+  <br>
+  <sub>
+    <strong>&#9654; Watch the 60-second silent 1080p60 walkthrough on <a href="https://sovereigngrid.app/wire#demo">sovereigngrid.app/wire#demo</a></strong> — Live Shield Control Card (<code>GREEN_CLEAR</code> &rarr; <code>RED_LOCKOUT</code> &rarr; <code>PAUSED</code> soft bypass &rarr; <code>Resume</code>), Python gate, NinjaTrader 8 HUD, Universal HTTP Webhooks, and audited 183.90h soak scorecard.
+  </sub>
+</p>
 
 ---
 
