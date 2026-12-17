@@ -31,34 +31,28 @@
 
 Your subscriber console on `sovereigngrid.app` hosts the **WIRE — Macro Sentiment Shield** Control Card, giving you live macro visibility, soft-bypass pause control, one-time key rotation, and a persistent lockout audit ledger without touching bot config files or burning stream capacity.
 
-### 2.1 Dark Command-Center Theme & 3-Zone Header Bar
+### 2.1 Dashboard Status Colors & Top Command Bar
 
-The Control Card follows the **Sovereign Grid Dark Command-Center** visual language so operators can read circuit-breaker status at a glance during fast markets:
+The Control Card uses color-coded indicators so you can read market risk status at a glance during fast markets:
 
-| Visual Element | Hex Token | Command-Center Role |
-| :--- | :--- | :--- |
-| **Canvas Backdrop** | `#0A0A0C` | Deep Obsidian viewport backdrop |
-| **Elevated Surfaces** | `#121215` / `#151519` | Primary card shell, Live Pulse tiles, ledger rows, and modal surface |
-| **Hairline Borders** | `#24242A` | Crisp `1px` panel outlines, dividers, and badge chips |
-| **Sovereign Gold** | `#D4AF37` / `#C9A44C` | Centered tracked title, section headings, active bypass presets |
-| **Emerald / Clear** | `#10B981` / `#2DD4BF` | `ARMED`, `GREEN_CLEAR`, `15/15 FEEDS` online dot, positive bias |
-| **Crimson / Lockout** | `#EF4444` / `#DC2626` | `LOCKOUT`, `RED_LOCKOUT` banner, countdown timer, **Rotate Key** action |
-| **Amber / Bypass** | `#F59E0B` | `PAUSED` soft bypass, stream-cap warning, `< 72h` renew notice |
-| **Typography** | `#8A8F98` / `#F4F4F5` | Muted steel labels and crisp off-white `tabular-nums` values |
+- **Green (`ARMED` / `GREEN_CLEAR`):** All 15 news feeds are online and no macro shock lockout is active — new entries are allowed.
+- **Red (`LOCKOUT` / `RED_LOCKOUT`):** A high-impact macro headline tripped the circuit breaker — new entries are blocked until the live countdown reaches zero.
+- **Amber (`PAUSED`):** Soft bypass is active — your bots stay connected and allowed to trade until you click **Resume Shield Now** or the pause timer expires.
+- **Slate / Red (`INACTIVE`):** Your subscription or annual pass is inactive or expired — renew from the dashboard to reactivate.
 
-Across the top of the card sits a **3-zone command header bar**:
+Across the top of the card sits a 3-zone command header bar:
 
-1. **Top-Left — Logo & Feed Health Pill:** Displays the circular WIRE mark next to `WIRE ENGINE: 15/15 FEEDS` (emerald dot when all feeds are healthy). If any upstream feed degrades, the pill turns amber (`WIRE ENGINE: <healthy>/<total> FEEDS (DEGRADED)`); if telemetry is temporarily unreachable, it turns crimson (`WIRE ENGINE: TELEMETRY UNAVAILABLE`) while preserving the last known timestamp.
-2. **Center — Brand Title:** Sovereign Gold tracked uppercase header **`WIRE — MACRO SENTIMENT SHIELD`** above the subtitle `REAL-TIME MACRO CIRCUIT-BREAKER & SOFT-BYPASS CONSOLE · V3.2.0`.
-3. **Top-Right — Dual Clock & Shield State Pill:** Live `tabular-nums` **ET (`EST`/`EDT`) | `UTC`** dual-timezone clock paired with the active Shield state badge: **`ARMED`** (emerald), **`LOCKOUT`** (crimson), **`PAUSED`** (amber), or **`INACTIVE`** (slate/crimson).
+1. **Top-Left — Logo & Feed Health Pill:** Displays the circular WIRE mark next to **WIRE ENGINE: 15/15 FEEDS** (green dot when all feeds are healthy). If an upstream feed degrades, the pill turns amber; if telemetry is temporarily unreachable, it turns red while preserving the last known timestamp.
+2. **Center — Brand Title:** Gold uppercase header **WIRE — MACRO SENTIMENT SHIELD**.
+3. **Top-Right — Dual Clock & Shield State Pill:** Live **ET (`EST`/`EDT`) | `UTC`** dual-timezone clock paired with the active Shield state badge (**ARMED**, **LOCKOUT**, **PAUSED**, or **INACTIVE**).
 
 ### 2.2 Zero-Overhead Security Architecture
 
 The dashboard Control Card is engineered so opening it in a browser **never** consumes trading capacity or exposes credentials:
 
-- **Zero Subscriber Stream Burn (`0 dashboard WS/SSE burn`):** The Control Card never opens a `/v1/ws` WebSocket or `/v1/stream` SSE session on your API key. Telemetry flows strictly over authenticated server-side requests on `sovereigngrid.app`, leaving **100%** of your Standard (`1`), Pro (`3`), or Firm (`5`) concurrent streams free for live bots.
-- **Zero Raw API Keys in Browser JavaScript:** WIRE hashes every key with SHA-256 and never stores plaintext keys on disk. `sovereigngrid.app` never transmits or persists raw `wire_live_...` keys in `localStorage`, `sessionStorage`, cookies, Redux state, or URL query strings. Your resting card shows only the masked prefix (`wire_live_xxxx...`) and non-secret `key_id`. The lone exception is the ephemeral one-time copy dialog right after minting or rotating a key, which wipes the key from browser memory as soon as you close it.
-- **Zero Hot-Path Bot Impact:** While your browser tab is visible, the card refreshes every `10–15s` from WIRE's in-memory state cache (and refreshes immediately on tab focus), adding zero disk contention to live order-gate traffic.
+- **Zero Subscriber Stream Burn:** The Control Card never opens a `/v1/ws` WebSocket or `/v1/stream` SSE session on your API key. Telemetry flows strictly through authenticated server-side requests on `sovereigngrid.app`, leaving **100%** of your Standard (**1**), Pro (**3**), or Firm (**5**) concurrent streams free for live bots.
+- **Zero Raw API Keys Stored in Your Browser:** WIRE hashes every key with SHA-256 and never stores plaintext keys on disk. `sovereigngrid.app` never saves raw `wire_live_...` keys in browser storage, cookies, or URLs. Your resting card shows only the masked prefix (`wire_live_xxxx...`) and non-secret `key_id`. The only exception is the one-time copy dialog right after minting or rotating a key, which clears the key from memory as soon as you close it.
+- **Zero Hot-Path Bot Impact:** While your browser tab is open, the card refreshes every 10–15 seconds from WIRE's in-memory cache (and refreshes immediately when you return to the tab), adding zero latency to live trading traffic.
 
 ### 2.3 Live Pulse & Capacity Readout
 
